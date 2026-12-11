@@ -129,9 +129,11 @@ HELP = (
     "Boss Adriano, statistiques des virtuels FIFA.\n\n"
     "/resultat 2-1 : enregistre le dernier match termine\n"
     "/serie 2-1 0-0 1-2 : enregistre plusieurs resultats d'un coup\n"
+    "Tu peux aussi coller directement une suite de scores : 2-1 0-0 1-2\n"
     "/stats : tendances sur les 30 derniers matchs\n"
     "/stats 15 : tendances sur les 15 derniers\n"
     "/prochain : lecture statistique pour le prochain match\n"
+    "/avis : ce que le bot aurait joue, avec la fiabilite\n"
     "/annuler : retire le dernier resultat enregistre\n"
     "/aide : ce message\n\n"
     "Ce sont des frequences historiques, pas des predictions : le resultat "
@@ -200,6 +202,33 @@ def handle(msg):
             total = len(d["results"])
         send(chat_id, "Retire : %d-%d. Total : %d matchs." % (last[0], last[1], total))
         return
+    if low.startswith("/avis"):
+        window = 30
+        parts = text.split()
+        if len(parts) > 1 and parts[1].isdigit():
+            window = max(5, min(200, int(parts[1])))
+        with L:
+            d = load()
+        if not d["results"]:
+            send(chat_id, "Aucun resultat pour l'instant. Enregistre un score : /resultat 2-1")
+            return
+        got = tendance(d["results"], window)
+        if not got:
+            send(chat_id, "Pas assez de resultats.")
+            return
+        st, best, best_goals = got
+        issues = []
+        issues.append("Ce que j'aurais joue : %s" % best[0])
+        issues.append("Tendance buts : %s" % best_goals[0])
+        if st["top_scores"]:
+            issues.append("Score le plus frequent : %s" % st["top_scores"][0][0])
+        lines = [block(st, "Base statistique"), ""]
+        lines.append("\n".join(issues))
+        lines.append("")
+        lines.append("Fiabilite : %d%% de cas favorables sur les %d derniers matchs." % (best[1], st["n"]))
+        lines.append("Ce n'est pas sur : chaque match virtuel reste un tirage independant, ces chiffres ne font que decrire le passe.")
+        send(chat_id, "\n".join(lines))
+        return
     if low.startswith("/stats") or low.startswith("/prochain"):
         window = 30
         parts = text.split()
@@ -229,6 +258,20 @@ def handle(msg):
         send(chat_id, "\n".join(lines))
         return
 
+    tokens = text.replace(",", " ").split()
+    if len(tokens) >= 2 and all(parse_score(t) for t in tokens):
+        added = []
+        with L:
+            d = load()
+            for t in tokens:
+                sc = parse_score(t)
+                d["results"].append([sc[0], sc[1], int(time.time())])
+                added.append("%d-%d" % sc)
+            d["results"] = d["results"][-500:]
+            save(d)
+            total = len(d["results"])
+        send(chat_id, "%d scores enregistres : %s. Total : %d matchs." % (len(added), ", ".join(added), total))
+        return
     send(chat_id, "Commande inconnue.\n\n" + HELP)
 
 def poll():
